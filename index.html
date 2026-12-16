@@ -1,0 +1,75 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Phrase Matcher</title><style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#111;--mut:#666;--line:#ddd;--red:#c8102e;--green:#00732f}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0d0d;--fg:#f5f5f5;--mut:#aaa;--line:#333}}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif;padding-bottom:240px}
+.flag{height:6px;background:linear-gradient(90deg,var(--red) 25%,var(--green) 25% 50%,#fff 50% 75%,#000 75%)}
+main,.in{max-width:640px;margin:auto;padding:0 16px}
+input,textarea,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+input,textarea,select{width:100%;margin:6px 0}button{cursor:pointer;border-color:var(--fg)}.p{background:var(--green);border-color:var(--green);color:#fff}.r{color:var(--red);border-color:var(--red)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;align-items:center}
+.row{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-left:4px solid transparent;border-radius:0;padding:12px 10px}
+.row.on{border-left-color:var(--red)}.row span{display:block}.row .ar{font-size:1.5rem;text-align:right}.has{box-shadow:inset -4px 0 var(--green)}
+footer{position:fixed;bottom:0;left:0;right:0;background:var(--bg);border-top:3px solid var(--green);padding-bottom:env(safe-area-inset-bottom)}
+</style></head><body><div class="flag"></div><main>
+<h1>Phrase Matcher</h1>
+<div class="bar"><select id="pick" aria-label="Lesson"></select><button id="new" class="p">New lesson</button><button id="exp">Back up</button><label>Restore <input id="imp" type="file" accept=".json"></label></div>
+<section id="form" hidden><input id="name" placeholder="Lesson name">
+<label>Audio file<input id="audio" type="file" accept="audio/*"></label>
+<label>Word list file (.txt, .csv, .tsv), or paste below<input id="file" type="file" accept=".txt,.csv,.tsv"></label>
+<textarea id="text" rows="8" dir="auto" placeholder="One per line: English | transliteration | Arabic"></textarea>
+<div class="bar"><button id="ok" class="p">Save lesson</button><button id="cancel">Cancel</button><button id="del" class="r">Delete lesson</button></div></section>
+<div id="view"><input id="q" type="search" placeholder="Search" aria-label="Search"><div id="list"></div></div></main>
+<footer id="foot" hidden><div class="in"><p id="status" aria-live="polite"></p>
+<div class="bar" id="play"><button id="again" class="p">▶ Replay</button><button id="slow">Slow: off</button><button id="match" class="r">Match</button><button id="edit">Edit lesson</button></div>
+<div id="tools" hidden><div class="bar"><button id="prev">◀</button><button id="hear">▶ Hear</button><button id="next">▶▶ Skip</button><button id="assign" class="p">Assign</button><button id="join">Join next</button></div>
+<div class="bar">Start<button data-n="0,-.1">−</button><button data-n="0,.1">+</button>End<button data-n="1,-.1">−</button><button data-n="1,.1">+</button><button id="unlink">Unlink</button><button id="done" class="r">Done</button></div>
+<label>Split on pauses of <span id="pv"></span>s<input id="pause" type="range" min=".2" max="2" step=".1"></label></div></div></footer>
+<script>
+const $=id=>document.getElementById(id),au=new Audio();
+let db,all=[],L=null,editing=null,env=[],dur=0,clips=[],ci=0,wi=0,sel=null,matching=false,slow=false,end=null,url;
+const req=r=>new Promise((y,n)=>{r.onsuccess=()=>y(r.result);r.onerror=()=>n(r.error)});
+const store=m=>db.transaction('l',m).objectStore('l');
+async function save(){try{await req(store('readwrite').put(L))}catch(e){alert('Could not save in this browser. Use “Back up”.')}}
+const words=()=>L.text.split('\n').map(s=>s.trim()).filter(Boolean);
+const cols=l=>(/[\t|]/.test(l)?l.split(/[\t|]/):(l.match(/("([^"]|"")*"|[^,]+)/g)||[l]).map(c=>c.replace(/^"|"$/g,'').replace(/""/g,'"'))).map(c=>c.trim());
+function menu(){$('pick').replaceChildren(...all.map(l=>new Option(l.name,l.id,false,L&&l.id===L.id)));$('pick').hidden=$('exp').hidden=!all.length}
+async function open(l){L=l;end=null;au.pause();sel=null;matching=false;ci=0;wi=0;env=[];clips=[];menu();$('form').hidden=true;$('view').hidden=false;$('foot').hidden=!l;if(!l){$('list').textContent='Add a lesson to begin.';return}
+URL.revokeObjectURL(url);au.src=url=URL.createObjectURL(l.audio);draw();$('status').textContent='Reading audio…';
+try{const ctx=new AudioContext(),b=await ctx.decodeAudioData(await l.audio.arrayBuffer()),d=b.getChannelData(0),n=Math.round(b.sampleRate*.02);ctx.close();if(L!==l)return;
+dur=b.duration;for(let i=0;i<d.length;i+=n){let s=0,e=Math.min(i+n,d.length);for(let j=i;j<e;j++)s+=d[j]*d[j];env.push(Math.sqrt(s/(e-i)))}split();draw()}catch(e){$('status').textContent='This browser cannot read that audio. Try MP3 or WAV.'}}
+function split(){const t=Math.max(.004,[...env].sort((a,b)=>a-b)[Math.floor(env.length*.95)]*.07),gap=L.pause/.02;clips=[];let a=null,last=0;
+const push=()=>{if(a!==null&&(last-a)*.02>=.2)clips.push([a*.02,Math.min(dur,(last+1)*.02)])};
+env.forEach((v,i)=>{if(v<t)return;if(a===null||i-last>gap){push();a=i}last=i});push();ci=Math.min(ci,Math.max(0,clips.length-1))}
+function watch(){if(end===null)return;if(au.currentTime>=end){au.pause();end=null}else requestAnimationFrame(watch)}
+function play(c){if(!c)return;au.pause();au.currentTime=Math.max(0,c[0]-.1);au.playbackRate=slow?.7:1;end=c[1]+.15;au.play().then(()=>requestAnimationFrame(watch)).catch(()=>{})}
+function draw(){const q=$('q').value.toLowerCase(),w=words(),cur=matching?w[wi]:sel;
+$('list').replaceChildren(...w.map((line,i)=>{const b=document.createElement('button');b.className='row'+(line===cur?' on':'')+(L.map[line]?' has':'');b.hidden=!line.toLowerCase().includes(q);
+for(const c of cols(line)){const s=document.createElement('span');s.textContent=c;s.dir='auto';if(/[\u0600-\u06ff]/.test(c))s.className='ar';b.append(s)}
+b.onclick=()=>{if(matching){wi=i;draw();play(L.map[line])}else{sel=line;draw();play(L.map[line])}};if(line===cur)setTimeout(()=>matching&&b.scrollIntoView({block:'center'}));return b}));
+$('play').hidden=matching;$('tools').hidden=!matching;$('pause').value=L.pause;$('pv').textContent=L.pause;
+const n=w.filter(l=>L.map[l]).length;
+$('status').textContent=matching?`Clip ${clips.length?ci+1:0} of ${clips.length} → ${w[wi]||'end of list'}`:sel?(L.map[sel]?sel:'Not matched yet. Tap Match.'):`${n} of ${w.length} matched. Tap a word to hear it.`}
+const go=i=>{ci=Math.max(0,Math.min(clips.length-1,i));draw();play(clips[ci])};
+$('match').onclick=()=>{if(!clips.length)return;matching=true;$('q').value='';const w=words(),i=w.findIndex(l=>!L.map[l]);wi=Math.max(0,i);go(ci)};
+$('done').onclick=()=>{matching=false;end=null;au.pause();draw()};
+$('hear').onclick=()=>play(clips[ci]);$('prev').onclick=()=>go(ci-1);$('next').onclick=()=>go(ci+1);
+$('assign').onclick=()=>{const l=words()[wi];if(!l||!clips[ci])return;L.map[l]=[...clips[ci]];wi++;save();go(ci+1)};
+$('join').onclick=()=>{if(!clips[ci+1])return;clips.splice(ci,2,[clips[ci][0],clips[ci+1][1]]);go(ci)};
+$('unlink').onclick=()=>{delete L.map[words()[wi]];save();draw()};
+document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const [k,v]=b.dataset.n.split(',').map(Number),c=clips[ci];if(!c)return;const x=c[k]+v;if(x<0||x>dur||(k?x<=c[0]:x>=c[1]))return;c[k]=x;const l=words()[wi-1],m=L.map[l];if(m&&Math.abs(m[1-k]-c[1-k])<.01){m[k]=x;save()}play(c)});
+$('pause').onchange=e=>{L.pause=+e.target.value;split();save();go(ci)};
+$('again').onclick=()=>sel&&play(L.map[sel]);
+$('slow').onclick=e=>{slow=!slow;e.target.textContent='Slow: '+(slow?'on':'off')};
+$('q').oninput=()=>L&&draw();
+function form(l){editing=l;end=null;au.pause();$('form').hidden=false;$('view').hidden=$('foot').hidden=true;$('name').value=l?l.name:'';$('text').value=l?l.text:'';$('audio').value=$('file').value='';$('del').hidden=!l}
+$('new').onclick=()=>form(null);$('edit').onclick=()=>form(L);$('cancel').onclick=()=>open(L);
+$('file').onchange=async e=>{if(e.target.files[0])$('text').value=await e.target.files[0].text()};
+$('ok').onclick=async()=>{const f=$('audio').files[0],text=$('text').value.trim();if(!text||!(f||editing))return alert('Add both an audio file and a word list.');
+L={id:editing?editing.id:Date.now(),name:$('name').value.trim()||'Untitled',audio:f||editing.audio,text,map:editing&&!f?editing.map:{},pause:editing?editing.pause:.6};
+await save();all=all.filter(x=>x.id!==L.id).concat(L);open(L)};
+$('del').onclick=async()=>{if(!confirm('Delete this lesson and its matches?'))return;try{await req(store('readwrite').delete(editing.id))}catch(e){}all=all.filter(x=>x.id!==editing.id);open(all[0]||null)};
+$('pick').onchange=e=>open(all.find(l=>l.id==e.target.value));
+$('exp').onclick=()=>{const r=new FileReader();r.onload=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({...L,audio:r.result})]));a.download=L.name+'.lesson.json';a.click()};r.readAsDataURL(L.audio)};
+$('imp').onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text());if(!o.audio.startsWith('data:'))throw 0;o.audio=await(await fetch(o.audio)).blob();o.id=Date.now();L=o;await save();all.push(o);open(o)}catch(x){alert('That is not a lesson backup.')}e.target.value=''};
+(async()=>{try{const r=indexedDB.open('phrase-matcher',1);r.onupgradeneeded=()=>r.result.createObjectStore('l',{keyPath:'id'});db=await req(r);all=await req(store('readonly').getAll())}catch(e){}open(all[0]||null)})();
+</script></body></html>
