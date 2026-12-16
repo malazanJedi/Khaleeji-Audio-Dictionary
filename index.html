@@ -14,8 +14,8 @@ footer{position:fixed;bottom:0;left:0;right:0;background:var(--bg);border-top:3p
 <h1>Phrase Matcher</h1>
 <div class="bar"><select id="pick" aria-label="Lesson"></select><button id="new" class="p">New lesson</button><button id="exp">Back up</button><label>Restore <input id="imp" type="file" accept=".json"></label></div>
 <section id="form" hidden><input id="name" placeholder="Lesson name">
-<label>Audio file<input id="audio" type="file" accept="audio/*"></label>
-<label>Word list file (.txt, .csv, .tsv), or paste below<input id="file" type="file" accept=".txt,.csv,.tsv"></label>
+<label>Audio file<input id="audio" type="file"></label>
+<label>Word list file (.txt, .csv, .tsv), or paste below<input id="file" type="file"></label>
 <textarea id="text" rows="8" dir="auto" placeholder="One per line: English | transliteration | Arabic"></textarea>
 <div class="bar"><button id="ok" class="p">Save lesson</button><button id="cancel">Cancel</button><button id="del" class="r">Delete lesson</button></div></section>
 <div id="view"><input id="q" type="search" placeholder="Search" aria-label="Search"><div id="list"></div></div></main>
